@@ -103,4 +103,12 @@ The project uses only the Python standard library. Check syntax with:
 python -m compileall pocket_tune.py core
 ```
 
+Run the unit tests with:
+
+```text
+python -m unittest discover -s tests -v
+```
+
+The tests mock ADB commands and do not require a connected device.
+
 Do not run the interactive CLI against a personal device as a syntax check; the CLI can modify package availability and system animation settings.

@@ -22,7 +22,7 @@
 
 - Python 3.10+; implementation uses the standard library. Android SDK Platform-Tools (`adb`) is needed to operate a device.
 - Syntax check: `python -m compileall -q pocket_tune.py core`.
-- No project test suite is currently present. Do not claim tests passed unless tests are added and run.
+- Unit tests: `python -m unittest discover -s tests -v`. ADB-dependent operations are mocked; tests must not modify a connected device.
 - Do not run `pocket_tune.py` or ADB commands that change device state without explicit user authorization. This includes uninstalling/restoring packages and changing animation settings. Never assume a connected device is disposable.
 - Preset `safe` is not a universal safety guarantee. Keep `caution` entries out of automatic removal and preserve the hardcoded protected-package checks.
 - Do not commit generated snapshots, device identifiers, or local ADB data.
