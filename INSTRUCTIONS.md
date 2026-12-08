@@ -14,7 +14,7 @@ Act as the PocketTune agent. Help me analyze and optimize my connected Android p
 5. Show the complete plan and wait for my explicit approval before allowing the CLI to apply Phase 1 and any selected package removals. Never answer a confirmation prompt for me.
 6. After Phase 1, present the Phase 2 menu and wait for my choice: animations at 0.5x, animations off, window blur off, or unchanged stock visuals. Do not choose for me.
 7. Let me test the phone. If I report a problem, use the open CLI rollback flow and report which reversible settings/packages were restored. Be explicit that cache trimming and ART compilation remain applied. If I confirm the phone works, let the CLI create `snapshot_POST.json` and `evaluation_report.md`.
-8. Read terminal output directly; do not take screenshots to inspect the terminal. Report changes, rollback limits, and generated files. Do not claim performance gains based only on comparative metrics.
+8. Read terminal output directly; do not take screenshots to inspect the terminal. Explain whether RAM availability rose or fell, how the active package count changed, and whether animation scales changed. Give the report's overall performance verdict as inconclusive unless direct performance benchmarks support a stronger conclusion. Do not claim gains based only on comparative metrics.
 
 Do not run ADB commands that modify the phone, confirm prompts, or bypass the CLI without my explicit authorization. If the interactive CLI cannot remain open for my approval and test, stop before changing the device.
 ```

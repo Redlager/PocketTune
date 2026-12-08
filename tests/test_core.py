@@ -457,6 +457,9 @@ class BenchmarkTests(unittest.TestCase):
         self.assertIn("the amount of storage freed is not measured", report)
         self.assertIn("**Phase 2 selection:** Animations at 0.5x", report)
         self.assertIn("cannot be fully undone: APP_COMPILATION, CACHE_TRIM", report)
+        self.assertIn("Available RAM decreased by 236 MiB (-6.4% of total RAM)", report)
+        self.assertIn("3 fewer active packages", report)
+        self.assertIn("Overall performance: inconclusive", report)
         for setting in device.ANIMATION_SETTINGS:
             self.assertIn(f"| {setting} | 0.5 | 0.5 | +0.0% |", report)
 

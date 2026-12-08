@@ -63,7 +63,7 @@ def _format(value: float | None, unit: str = "") -> str:
 
 
 def generate_report(pre_snapshot: dict[str, Any], post_snapshot: dict[str, Any]) -> str:
-    """Compare RAM, active package counts, and animations; save and print report."""
+    """Compare snapshots, summarize metric direction, and save and print the report."""
     pre_ram, post_ram = _number(pre_snapshot, "available_ram_mb"), _number(post_snapshot, "available_ram_mb")
     total_ram = _number(post_snapshot, "total_ram_mb") or _number(pre_snapshot, "total_ram_mb")
     ram_gain = ((post_ram - pre_ram) / total_ram * 100
@@ -131,6 +131,55 @@ def generate_report(pre_snapshot: dict[str, Any], post_snapshot: dict[str, Any])
         "| Metric | PRE | POST | Change |", "|---|---:|---:|---:|",
     ]
     lines.extend(f"| {name} | {before} | {after} | {change} |" for name, before, after, change in rows)
+    lines.extend(["", "## Interpretation", ""])
+    if pre_ram is None or post_ram is None:
+        lines.append("- Available RAM could not be compared because one or both values are missing.")
+    else:
+        ram_delta = post_ram - pre_ram
+        if ram_delta > 0:
+            ram_direction = f"increased by {ram_delta:.0f} MiB"
+        elif ram_delta < 0:
+            ram_direction = f"decreased by {abs(ram_delta):.0f} MiB"
+        else:
+            ram_direction = "was unchanged"
+        ram_percentage = f" ({ram_gain:+.1f}% of total RAM)" if ram_gain is not None else ""
+        lines.append(
+            f"- Available RAM {ram_direction}{ram_percentage}. This is a memory-availability signal, "
+            "not a direct performance measurement."
+        )
+    if pre_packages is None or post_packages is None:
+        lines.append("- Active package counts could not be compared because one or both values are missing.")
+    else:
+        package_delta = post_packages - pre_packages
+        if package_delta < 0:
+            package_direction = f"{abs(package_delta):.0f} fewer active packages"
+        elif package_delta > 0:
+            package_direction = f"{package_delta:.0f} more active packages"
+        else:
+            package_direction = "the active package count was unchanged"
+        lines.append(
+            f"- {package_direction}. Package count alone does not demonstrate a performance improvement."
+        )
+    comparable_scales = [
+        setting
+        for setting in set(pre_scales) & set(post_scales)
+        if pre_scales.get(setting) is not None and post_scales.get(setting) is not None
+    ]
+    changed_scales = [
+        setting for setting in comparable_scales
+        if pre_scales[setting] != post_scales[setting]
+    ]
+    if not comparable_scales:
+        lines.append("- Animation scales could not be compared because values are missing.")
+    elif changed_scales:
+        lines.append("- Animation scale settings changed; this report does not measure app responsiveness.")
+    elif len(comparable_scales) < 3:
+        lines.append("- Available animation scales were unchanged, but some values are missing.")
+    else:
+        lines.append("- Animation scale settings were unchanged.")
+    lines.append(
+        "- **Overall performance: inconclusive.** No app-launch, responsiveness, CPU, or battery benchmark was collected."
+    )
     phase1_results = post_workflow.get("phase1_results")
     if isinstance(phase1_results, list) and phase1_results:
         lines.extend([

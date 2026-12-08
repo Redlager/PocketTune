@@ -16,7 +16,7 @@
 - `core/debloater.py` — preset validation/matching, protected-package guard, package backup, uninstall, and restore.
 - `core/tweaker.py` — setting and restoring global animation scales.
 - `core/optimizer.py` — Phase 1 command sequence, settings/Doze baseline capture and restore, and Phase 2 visual choices.
-- `core/benchmark.py` — PRE/POST JSON snapshots and Markdown comparison report; creates `snapshots/` at runtime.
+- `core/benchmark.py` — PRE/POST JSON snapshots, metric interpretation, and Markdown report; creates `snapshots/` at runtime.
 - `presets/safe_debloat.json` — package IDs and `safe`/`caution` risk labels.
 - `CONTRIBUTING.md` — evidence and safety requirements for package-list contributions.
 

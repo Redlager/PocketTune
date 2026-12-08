@@ -118,6 +118,30 @@
       overflow-wrap: anywhere;
     }
 
+    .assessment {
+      padding: 1rem;
+      margin: 0 0 1.25rem;
+      border: 1px solid #dce3ee;
+      border-radius: 10px;
+      background: #f8faff;
+    }
+
+    .assessment h3 {
+      margin-bottom: 0.5rem;
+    }
+
+    .assessment ul {
+      margin: 0;
+      padding-left: 1.25rem;
+      color: #34425a;
+      line-height: 1.55;
+    }
+
+    .assessment .overall {
+      margin: 0.8rem 0 0;
+      font-weight: 700;
+    }
+
     .table-wrap {
       overflow-x: auto;
     }
@@ -187,6 +211,11 @@
     <section id="report" class="panel report" aria-labelledby="comparison-heading" hidden>
       <h2 id="comparison-heading">Before and after</h2>
       <p id="period" class="period"></p>
+      <div class="assessment" aria-labelledby="interpretation-heading">
+        <h3 id="interpretation-heading">What changed?</h3>
+        <ul id="signals"></ul>
+        <p id="overall" class="overall"></p>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -219,6 +248,8 @@
     const reportSection = document.getElementById("report");
     const period = document.getElementById("period");
     const metricsBody = document.getElementById("metrics");
+    const signals = document.getElementById("signals");
+    const overall = document.getElementById("overall");
 
     function normalize(value) {
       return value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -304,6 +335,69 @@
       status.dataset.state = state;
     }
 
+    function metricValue(value) {
+      const match = value.match(/^\s*(-?\d+(?:\.\d+)?)\s*(?:MiB)?\s*$/i);
+      return match ? Number(match[1]) : null;
+    }
+
+    function addSignal(message) {
+      const item = document.createElement("li");
+      item.textContent = message;
+      signals.appendChild(item);
+    }
+
+    function renderInterpretation(rows) {
+      signals.replaceChildren();
+      const ram = rows.find((row) => normalize(row.metric) === "available ram");
+      const beforeRam = ram ? metricValue(ram.pre) : null;
+      const afterRam = ram ? metricValue(ram.post) : null;
+      if (beforeRam === null || afterRam === null) {
+        addSignal("Available RAM could not be compared from this report.");
+      } else {
+        const delta = afterRam - beforeRam;
+        const direction = delta > 0 ? "increased" : delta < 0 ? "decreased" : "was unchanged";
+        const amount = delta === 0 ? "" : ` by ${Math.abs(delta).toFixed(0)} MiB`;
+        addSignal(`Available RAM ${direction}${amount}; this is a memory signal, not a direct performance measurement.`);
+      }
+
+      const packages = rows.find((row) => normalize(row.metric) === "active packages");
+      const beforePackages = packages ? metricValue(packages.pre) : null;
+      const afterPackages = packages ? metricValue(packages.post) : null;
+      if (beforePackages === null || afterPackages === null) {
+        addSignal("Active package counts could not be compared from this report.");
+      } else {
+        const delta = afterPackages - beforePackages;
+        const description = delta < 0
+          ? `${Math.abs(delta).toFixed(0)} fewer active packages`
+          : delta > 0
+            ? `${delta.toFixed(0)} more active packages`
+            : "the active package count was unchanged";
+        addSignal(`${description}; package count alone does not prove a performance improvement.`);
+      }
+
+      const scaleRows = rows.filter((row) => [
+        "window_animation_scale",
+        "transition_animation_scale",
+        "animator_duration_scale"
+      ].includes(normalize(row.metric)));
+      const comparableScales = scaleRows.filter((row) => row.pre !== "N/A" && row.post !== "N/A");
+      if (scaleRows.length === 0) {
+        addSignal("Animation scales are not present in this report.");
+      } else if (comparableScales.length === 0) {
+        addSignal("Animation scales could not be compared because values are missing.");
+      } else if (comparableScales.every((row) => row.pre === row.post)) {
+        if (comparableScales.length < 3) {
+          addSignal("Available animation scales were unchanged, but some values are missing.");
+        } else {
+          addSignal("Animation scales were unchanged.");
+        }
+      } else {
+        addSignal("Animation scales changed; this report does not measure app responsiveness.");
+      }
+
+      overall.textContent = "Overall performance: inconclusive. No app-launch, responsiveness, CPU, or battery benchmark was collected.";
+    }
+
     function renderReport(parsed, fileName) {
       metricsBody.replaceChildren();
       for (const metric of parsed.rows) {
@@ -319,6 +413,7 @@
         metricsBody.appendChild(row);
       }
 
+      renderInterpretation(parsed.rows);
       const dates = [];
       if (parsed.preDate) {
         dates.push(`PRE: ${parsed.preDate}`);

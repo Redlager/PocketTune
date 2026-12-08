@@ -14,7 +14,7 @@ PocketTune is a non-root Android optimization CLI using the Android Debug Bridge
 - Presents Phase 2 after Phase 1: animations at `0.5x`, animations off, window blur off, or unchanged stock visuals.
 - Asks you to test the phone. Rollback restores packages and captured settings where possible. Cache trimming and ART compilation cannot be fully undone. Answering `y` captures a POST snapshot and writes a comparison report.
 
-PocketTune does **not** change the system partition or perform a synthetic performance benchmark. The report compares available RAM, active package counts, animation scales, selected settings, and Phase 1 command outcomes; it does not measure storage freed or prove a performance improvement.
+PocketTune does **not** change the system partition or perform a synthetic performance benchmark. The report compares available RAM, active package counts, animation scales, selected settings, and Phase 1 command outcomes, then explains metric direction and gives an explicit “inconclusive” overall performance assessment. It does not measure storage freed or prove a performance improvement.
 
 ## Requirements
 
@@ -61,7 +61,7 @@ PocketTune creates `snapshots/` when needed:
 - `evaluation_report.md` — PRE/POST comparison, settings changes, Phase 1 outcomes, and rollback limitations.
 - `backup_packages_*.json` — package IDs recorded before package-removal operations.
 
-To view an evaluation report, open [`index.html`](index.html) in a browser and choose `snapshots/evaluation_report.md`. The viewer runs locally without dependencies and presents the report's recorded PRE/POST metrics. Comparisons alone do not prove an overall performance improvement.
+To view an evaluation report, open [`index.html`](index.html) in a browser and choose `snapshots/evaluation_report.md`. The viewer runs locally without dependencies, explains the direction of the RAM/package/animation metrics, and labels overall performance as inconclusive without direct benchmarks.
 
 If you answer `n` to “Test your device now. Is everything working fine?”, PocketTune restores removed packages and captured settings during the current run. It reports an incomplete rollback when any operation could not be restored. Keep the terminal open until rollback finishes. App-cache trimming and ART compilation are not reversible.
 
