@@ -1,0 +1,17 @@
+[
+  {"package": "com.facebook.system", "name": "Facebook System Installer", "risk": "safe"},
+  {"package": "com.facebook.appmanager", "name": "Facebook App Manager", "risk": "safe"},
+  {"package": "com.facebook.services", "name": "Facebook Services", "risk": "safe"},
+  {"package": "com.miui.msa.global", "name": "Xiaomi MIUI System Ads (global ROM)", "risk": "safe"},
+  {"package": "com.android.printspooler", "name": "Android Print Spooler (if unused)", "risk": "safe"},
+  {"package": "com.google.android.printservice.recommendation", "name": "Print Service Recommendation", "risk": "safe"},
+  {"package": "com.google.android.videos", "name": "Google Play Movies / Google TV (if unused)", "risk": "safe"},
+  {"package": "com.samsung.android.app.spage", "name": "Samsung Free / Samsung Daily (if unused)", "risk": "caution"},
+  {"package": "com.samsung.android.bixby.agent", "name": "Bixby Voice Assistant (if unused)", "risk": "caution"},
+  {"package": "com.motorola.brapps", "name": "Motorola App Box (model and region dependent)", "risk": "caution"},
+  {"package": "com.motorola.demo", "name": "Motorola Retail Demo Mode", "risk": "caution"},
+  {"package": "com.claroColombia.contenedor", "name": "Claro Colombia App Installer (region specific)", "risk": "caution"},
+  {"package": "ar.com.personal", "name": "Mi Personal account app (Argentina; keep if used)", "risk": "caution"},
+  {"package": "com.movistar.android.mimovistar.es", "name": "Mi Movistar account app (Spain; keep if used)", "risk": "caution"},
+  {"package": "com.google.android.apps.tachyon", "name": "Google Meet (formerly Duo; may integrate with calls)", "risk": "caution"}
+]

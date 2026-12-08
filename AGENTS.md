@@ -1,0 +1,28 @@
+# PocketTune agent instructions
+
+## Efficient context
+
+- Start with this file. Read `README.md` for user-facing setup and workflow details only when relevant.
+- Inspect only files directly related to the request. Use targeted symbol searches before opening additional files; do not read the entire repository by default.
+- For package preset changes, read `presets/safe_debloat.json` and the relevant validation/guard code in `core/debloater.py`.
+- Keep changes focused, preserve existing behavior, and do not add dependencies without need.
+
+## Project map
+
+- `pocket_tune.py` — interactive CLI, confirmation flow, optimization orchestration, and in-process rollback.
+- `core/env_check.py` — ADB availability and authorized-device selection.
+- `core/device.py` — device properties, RAM, active packages, and animation-scale collection.
+- `core/debloater.py` — preset validation/matching, protected-package guard, package backup, uninstall, and restore.
+- `core/tweaker.py` — setting and restoring global animation scales.
+- `core/benchmark.py` — PRE/POST JSON snapshots and Markdown comparison report; creates `snapshots/` at runtime.
+- `presets/safe_debloat.json` — package IDs and `safe`/`caution` risk labels.
+- `CONTRIBUTING.md` — evidence and safety requirements for package-list contributions.
+
+## Runtime and validation
+
+- Python 3.10+; implementation uses the standard library. Android SDK Platform-Tools (`adb`) is needed to operate a device.
+- Syntax check: `python -m compileall -q pocket_tune.py core`.
+- No project test suite is currently present. Do not claim tests passed unless tests are added and run.
+- Do not run `pocket_tune.py` or ADB commands that change device state without explicit user authorization. This includes uninstalling/restoring packages and changing animation settings. Never assume a connected device is disposable.
+- Preset `safe` is not a universal safety guarantee. Keep `caution` entries out of automatic removal and preserve the hardcoded protected-package checks.
+- Do not commit generated snapshots, device identifiers, or local ADB data.

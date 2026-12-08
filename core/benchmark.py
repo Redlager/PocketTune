@@ -1,0 +1,104 @@
+"""Snapshot and comparison report generation."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .device import DeviceSpecs
+
+ROOT = Path(__file__).resolve().parent.parent
+SNAPSHOTS_DIR = ROOT / "snapshots"
+
+
+def take_snapshot(stage_name: str) -> dict[str, Any]:
+    """Collect device specs and save them to ``snapshot_<stage_name>.json``."""
+    if not stage_name or not stage_name.strip():
+        raise ValueError("stage_name must not be empty")
+    specs = DeviceSpecs(serial=os.environ.get("ANDROID_SERIAL")).collect()
+    snapshot: dict[str, Any] = {
+        "stage": stage_name.strip().upper(),
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "device": {
+            "serial": specs.serial,
+            "model": specs.model,
+            "brand": specs.brand,
+            "android_version": specs.android_version,
+            "android_api_level": specs.android_api_level,
+        },
+        "total_ram_mb": specs.total_ram_mb,
+        "available_ram_mb": specs.available_ram_mb,
+        "total_packages": len(specs.installed_packages),
+        "active_packages": list(specs.installed_packages),
+        "enabled_packages": len(specs.installed_packages),
+        "animation_scales": dict(specs.animation_scales),
+    }
+    SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+    safe_stage = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in stage_name.strip())
+    (SNAPSHOTS_DIR / f"snapshot_{safe_stage}.json").write_text(
+        json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return snapshot
+
+
+def _number(snapshot: dict[str, Any], key: str) -> float | None:
+    value = snapshot.get(key)
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _change(before: float | None, after: float | None, lower_is_better: bool = False) -> str:
+    if before is None or after is None or before == 0:
+        return "N/A"
+    amount = ((before - after) if lower_is_better else (after - before)) / abs(before) * 100
+    return f"{amount:+.1f}%"
+
+
+def _format(value: float | None, unit: str = "") -> str:
+    return f"{value:.0f}{unit}" if value is not None else "N/A"
+
+
+def generate_report(pre_snapshot: dict[str, Any], post_snapshot: dict[str, Any]) -> str:
+    """Compare RAM, active package counts, and animations; save and print report."""
+    pre_ram, post_ram = _number(pre_snapshot, "available_ram_mb"), _number(post_snapshot, "available_ram_mb")
+    total_ram = _number(post_snapshot, "total_ram_mb") or _number(pre_snapshot, "total_ram_mb")
+    ram_gain = ((post_ram - pre_ram) / total_ram * 100
+                if pre_ram is not None and post_ram is not None and total_ram and total_ram > 0 else None)
+    pre_packages = _number(pre_snapshot, "enabled_packages")
+    post_packages = _number(post_snapshot, "enabled_packages")
+    rows: list[tuple[str, str, str, str]] = [
+        ("Available RAM", _format(pre_ram, " MiB"), _format(post_ram, " MiB"),
+         f"{ram_gain:+.1f}% of total" if ram_gain is not None else "N/A"),
+        ("Active packages", _format(pre_packages), _format(post_packages),
+         _change(pre_packages, post_packages, lower_is_better=True)),
+    ]
+    pre_scales = pre_snapshot.get("animation_scales") or {}
+    post_scales = post_snapshot.get("animation_scales") or {}
+    for setting in sorted(set(pre_scales) | set(post_scales)):
+        before, after = pre_scales.get(setting), post_scales.get(setting)
+        try:
+            change = _change(float(before), float(after), lower_is_better=True) if before is not None and after is not None else "N/A"
+        except (TypeError, ValueError):
+            change = "N/A"
+        rows.append((setting, str(before if before is not None else "N/A"),
+                     str(after if after is not None else "N/A"), change))
+
+    lines = [
+        "# PocketTune Evaluation Report", "",
+        f"- **PRE:** {pre_snapshot.get('timestamp', 'unknown')}",
+        f"- **POST:** {post_snapshot.get('timestamp', 'unknown')}", "",
+        "| Metric | PRE | POST | Change |", "|---|---:|---:|---:|",
+    ]
+    lines.extend(f"| {name} | {before} | {after} | {change} |" for name, before, after, change in rows)
+    report = "\n".join(lines) + "\n"
+    SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+    (SNAPSHOTS_DIR / "evaluation_report.md").write_text(report, encoding="utf-8")
+    print(report, end="")
+    return report
+
+
+def generate_comparison_report(pre_snapshot: dict[str, Any], post_snapshot: dict[str, Any]) -> str:
+    """Backward-compatible alias for :func:`generate_report`."""
+    return generate_report(pre_snapshot, post_snapshot)
