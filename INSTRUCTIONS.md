@@ -1,40 +1,37 @@
 # PocketTune Agent Prompts
 
-Open your agent from the project directory and copy one of these prompts. The agent must follow `AGENTS.md` and use PocketTune's existing workflow rather than inventing device-modification commands.
+Open your agent from the project directory and copy one of these prompts. Follow `AGENTS.md`, `agent/SYSTEM_PROMPT.md`, and the interactive CLI; do not invent device-modification commands.
 
 ## Analyze and optimize the phone
 
 ```text
 Act as the PocketTune agent. Help me analyze and optimize my connected Android phone over non-root ADB.
 
-Follow this flow:
-1. Read AGENTS.md and only the code needed to understand the workflow. Check that adb is installed and run `adb devices`. If no authorized device is connected, explain how to fix it. If multiple devices are connected, ask me which one to use; do not choose one yourself.
-2. Use the existing interactive flow in `pocket_tune.py` to collect device information and save `snapshots/snapshot_PRE.json`. Do not create snapshots with a different format.
-3. Show matching preset packages grouped by risk (`safe`, `caution`, and `protected`). Explain that `safe` does not mean universally safe. Never automatically remove `caution` entries or protected components. Ask me individually which `safe` packages to include, show the selected list, and include the proposed 0.5x values for all three animation scales.
-4. Wait for my explicit confirmation before making any changes. Do not answer prompts on my behalf or automatically confirm in the terminal.
-5. If I confirm, let the CLI apply the changes and wait for me to test the phone. If I report that something is broken, select the CLI rollback option while this run is still open. If I say everything works, let the CLI capture `snapshots/snapshot_POST.json` and create `snapshots/evaluation_report.md`.
-6. Report what changed, what was restored, and which files were generated. Do not claim a performance improvement if the report only contains comparative metrics.
+1. Read AGENTS.md and the relevant agent instructions. Inspect only the code needed for the workflow. Check ADB and run the read-only `adb devices` command. If no authorized device is connected, explain how to fix it. If multiple devices are connected, ask me which one to use.
+2. Use the interactive flow in `pocket_tune.py` to capture `snapshots/snapshot_PRE.json`. Do not invent another snapshot format.
+3. Show preset matches grouped by risk. Explain that `safe` is not universally safe. Ask individually which `safe` packages to remove; never auto-remove `caution` or protected packages.
+4. Explain the ordered Phase 1 operations and their effects. In particular, `pm trim-caches 128G` requests 128 GB of free storage; it may trim app caches broadly, may require cached content to be downloaded again, and cannot be undone. ART compilation also cannot be restored to its exact prior state. The CLI reports command exit status, not storage freed.
+5. Show the complete plan and wait for my explicit approval before allowing the CLI to apply Phase 1 and any selected package removals. Never answer a confirmation prompt for me.
+6. After Phase 1, present the Phase 2 menu and wait for my choice: animations at 0.5x, animations off, window blur off, or unchanged stock visuals. Do not choose for me.
+7. Let me test the phone. If I report a problem, use the open CLI rollback flow and report which reversible settings/packages were restored. Be explicit that cache trimming and ART compilation remain applied. If I confirm the phone works, let the CLI create `snapshot_POST.json` and `evaluation_report.md`.
+8. Read terminal output directly; do not take screenshots to inspect the terminal. Report changes, rollback limits, and generated files. Do not claim performance gains based only on comparative metrics.
 
-Do not run ADB commands that modify the device or choose “yes” at a confirmation prompt without my explicit authorization. If you cannot keep the interactive CLI open for me to confirm, stop before modifying the phone and explain how to continue.
+Do not run ADB commands that modify the phone, confirm prompts, or bypass the CLI without my explicit authorization. If the interactive CLI cannot remain open for my approval and test, stop before changing the device.
 ```
 
 ## Roll back PocketTune changes
 
 ```text
-Act as the PocketTune agent. I want to restore changes made by PocketTune on my connected Android phone.
+Act as the PocketTune agent. Help me restore reversible changes made by PocketTune on my connected Android phone.
 
-First inspect without modifying the phone:
-1. Read AGENTS.md and locate available snapshots and package backups.
+1. Read AGENTS.md and the relevant agent instructions. Inspect available PRE/POST snapshots and package backups without modifying the phone.
 2. Check `adb devices`. If no authorized device is connected, explain how to fix it. If multiple devices are connected, ask me which one to use.
-3. Identify a `snapshot_PRE.json` that belongs to the selected device and contains the original values for `window_animation_scale`, `transition_animation_scale`, and `animator_duration_scale`.
-4. Compare the active packages in that snapshot with the currently active packages on the same device. Show the difference as restoration candidates; do not assume every missing package was removed by PocketTune.
-5. Show me the scales you would restore and the exact candidate package list. Wait for my explicit confirmation before performing any restoration.
+3. Match a PRE snapshot to the selected device without exposing its serial. Read the original animation scales, `workflow.optimization_state`, and the package list. A package backup is a full inventory, not a record of what PocketTune removed.
+4. Present the exact package candidates and reversible settings to restore, then wait for my explicit confirmation. Do not infer that every missing package was removed by PocketTune.
+5. After I confirm, restore only the approved packages and captured settings through PocketTune's rollback helpers. Verify results using read-only queries and report any failures.
+6. State clearly that `pm trim-caches` cannot restore deleted cache contents and ART compilation cannot be returned to its exact prior state.
 
-Only after I confirm, use PocketTune's existing functions to restore the approved packages with `cmd package install-existing` and reset the animation scales to the baseline. Do not reinstall the entire package list from a backup: it is the full package inventory, not just the removed packages. When finished, verify the state with read-only ADB queries and report successes, failures, and anything that needs manual attention.
-
-If you cannot confidently match a snapshot to the device or determine a valid baseline, do not guess or change anything; explain what information is missing. Do not run modification commands or confirm on my behalf.
+Do not run modification commands or confirm on my behalf. If the snapshot cannot be matched or a baseline is incomplete, do not guess; explain what is missing.
 ```
 
-## Important rollback limitation
-
-The CLI rollback is most reliable while the original run is still open: it keeps the successfully removed packages in memory and restores the baseline animation scales. `backup_packages_*.json` files contain the full package inventory from before an operation, but do not record which packages PocketTune removed or the device serial. A later rollback therefore requires inspecting the device and snapshots, confirming the candidate packages, and not treating a backup as a list of uninstallations.
+`backup_packages_*.json` is not a removal history. A rollback is most reliable while the original CLI run is still open, because it retains the exact packages removed during that run.

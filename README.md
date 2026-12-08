@@ -1,18 +1,20 @@
 # PocketTune
 
-PocketTune is a small, reversible Android debloating and animation-tuning CLI. It uses the Android Debug Bridge (ADB), requires no root access, and has no third-party Python dependencies.
+PocketTune is a non-root Android optimization CLI using the Android Debug Bridge (ADB). It includes reversible system-setting tweaks, optional package removal, and Phase 1 operations that cannot be fully undone.
 
-> **Use at your own risk.** A package marked `safe` is only a candidate, not a guarantee for every device, region, Android version, or user. Read the matched package list before approving changes. Keep a way to restore your device and do not remove packages whose purpose you do not understand.
+> **Use at your own risk.** A package marked `safe` is only a candidate, not a guarantee for every device, region, Android version, or user. Phase 1 includes broad app-cache trimming and ART compilation; neither can be restored to its exact prior state. Review the complete plan and explicitly approve it before changes. Keep a way to restore reversible settings and do not remove packages whose purpose you do not understand.
 
 ## What it does
 
 - Checks that ADB is installed and that exactly one authorized device is selected.
-- Captures a PRE snapshot with device details, active packages, RAM, and animation scales.
+- Captures a PRE snapshot with device details, active packages, RAM, animation scales, and the settings required for rollback.
 - Matches active packages against [`presets/safe_debloat.json`](presets/safe_debloat.json). `safe` matches are proposed for removal; `caution` entries are shown but never removed automatically. Critical package-name components are also protected in code.
-- Asks about each `safe` match individually, then requires final confirmation before uninstalling the selected packages for Android user 0 and setting the three global animation scales to `0.5x`.
-- Asks you to test the phone. Answering `n` attempts to reinstall packages removed in this run and restore the original scales. Answering `y` captures a POST snapshot and writes a comparison report.
+- Runs Phase 1 sequentially after explicit approval: ART speed-profile compilation, cached-process limit, app-cache trimming, Doze and scan settings, then app-error reporting.
+- Keeps safe-package removal optional: asks about each `safe` match individually and uninstalls only selected packages for Android user 0.
+- Presents Phase 2 after Phase 1: animations at `0.5x`, animations off, window blur off, or unchanged stock visuals.
+- Asks you to test the phone. Rollback restores packages and captured settings where possible. Cache trimming and ART compilation cannot be fully undone. Answering `y` captures a POST snapshot and writes a comparison report.
 
-PocketTune does **not** change the system partition, alter Doze/background-process limits, or perform a synthetic performance benchmark. The report compares available RAM, active package counts, and animation settings; observed results vary by device and workload.
+PocketTune does **not** change the system partition or perform a synthetic performance benchmark. The report compares available RAM, active package counts, animation scales, selected settings, and Phase 1 command outcomes; it does not measure storage freed or prove a performance improvement.
 
 ## Requirements
 
@@ -46,9 +48,9 @@ From the PocketTune directory:
 python pocket_tune.py
 ```
 
-Review each proposed package removal and select only the apps you want to remove. The CLI then summarizes your selection and asks for final confirmation. After applying the changes, test calls, messages, mobile data, Wi-Fi, Bluetooth, camera, notifications, the launcher, and Settings before answering the final prompt.
+Review the optional package candidates and select only the apps you want to remove. The CLI summarizes Phase 1, the selected package removals, and the irreversible cache/ART limitations, then asks for explicit confirmation. Once Phase 1 completes, select one Phase 2 visual option. Test calls, messages, mobile data, Wi-Fi, Bluetooth, camera, notifications, the launcher, and Settings before answering the final prompt.
 
-To leave the phone unchanged, answer `n` to the initial optimization confirmation. If the PRE animation scales cannot be read, PocketTune stops before applying any changes because it cannot guarantee animation rollback.
+To leave the phone unchanged, answer `n` to the Phase 1 confirmation. If the PRE animation scales, required system settings, or Doze baseline cannot be read, PocketTune stops before applying changes.
 
 ## Snapshots, reports, and recovery
 
@@ -56,12 +58,12 @@ PocketTune creates `snapshots/` when needed:
 
 - `snapshot_PRE.json` — baseline device information and metrics.
 - `snapshot_POST.json` — captured after you confirm the phone is working.
-- `evaluation_report.md` — PRE/POST comparison.
+- `evaluation_report.md` — PRE/POST comparison, settings changes, Phase 1 outcomes, and rollback limitations.
 - `backup_packages_*.json` — package IDs recorded before package-removal operations.
 
 To view an evaluation report, open [`index.html`](index.html) in a browser and choose `snapshots/evaluation_report.md`. The viewer runs locally without dependencies and presents the report's recorded PRE/POST metrics. Comparisons alone do not prove an overall performance improvement.
 
-If you answer `n` to “Test your device now. Is everything working fine?”, PocketTune attempts a full rollback for changes completed during the current run. It prints whether rollback completed or was incomplete. Keep the terminal open until rollback finishes.
+If you answer `n` to “Test your device now. Is everything working fine?”, PocketTune restores removed packages and captured settings during the current run. It reports an incomplete rollback when any operation could not be restored. Keep the terminal open until rollback finishes. App-cache trimming and ART compilation are not reversible.
 
 If the process is interrupted or rollback is incomplete, restore a package for user 0 with:
 
@@ -77,7 +79,7 @@ adb shell settings put global transition_animation_scale VALUE
 adb shell settings put global animator_duration_scale VALUE
 ```
 
-The package backup is a list of installed package IDs; it is not an automatic restore script or a record of which packages were removed. Snapshots can contain device identifiers, so do not publish or commit them without reviewing and redacting them.
+The package backup is a list of installed package IDs; it is not an automatic restore script or a record of which packages were removed. PRE snapshots also record baseline global settings and Doze state for recovery, but cannot restore app caches or the prior ART compilation state. Snapshots can contain device identifiers, so do not publish or commit them without reviewing and redacting them.
 
 ## Preset safety
 
@@ -89,7 +91,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for evidence requirements when proposin
 
 ```text
 core/                     ADB checks, device inspection, package operations,
-                          animation tuning, and snapshots/reports
+                          two-phase optimization, animation tuning, and reports
 presets/safe_debloat.json Candidate package records and risk labels
 pocket_tune.py            Interactive CLI entry point
 snapshots/                Runtime-generated local data (not source files)
@@ -100,7 +102,7 @@ snapshots/                Runtime-generated local data (not source files)
 The project uses only the Python standard library. Check syntax with:
 
 ```text
-python -m compileall pocket_tune.py core
+python -m compileall -q pocket_tune.py core tests
 ```
 
 Run the unit tests with:

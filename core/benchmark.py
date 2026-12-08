@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOTS_DIR = ROOT / "snapshots"
 
 
-def take_snapshot(stage_name: str) -> dict[str, Any]:
+def take_snapshot(stage_name: str, workflow_data: dict[str, Any] | None = None) -> dict[str, Any]:
     """Collect device specs and save them to ``snapshot_<stage_name>.json``."""
     if not stage_name or not stage_name.strip():
         raise ValueError("stage_name must not be empty")
@@ -36,6 +36,8 @@ def take_snapshot(stage_name: str) -> dict[str, Any]:
         "enabled_packages": len(specs.installed_packages),
         "animation_scales": dict(specs.animation_scales),
     }
+    if workflow_data is not None:
+        snapshot["workflow"] = workflow_data
     SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     safe_stage = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in stage_name.strip())
     (SNAPSHOTS_DIR / f"snapshot_{safe_stage}.json").write_text(
@@ -85,6 +87,43 @@ def generate_report(pre_snapshot: dict[str, Any], post_snapshot: dict[str, Any])
         rows.append((setting, str(before if before is not None else "N/A"),
                      str(after if after is not None else "N/A"), change))
 
+    pre_workflow = pre_snapshot.get("workflow")
+    post_workflow = post_snapshot.get("workflow")
+    if not isinstance(pre_workflow, dict):
+        pre_workflow = {}
+    if not isinstance(post_workflow, dict):
+        post_workflow = {}
+    pre_state = pre_workflow.get("optimization_state")
+    post_state = post_workflow.get("optimization_state")
+    if not isinstance(pre_state, dict):
+        pre_state = {}
+    if not isinstance(post_state, dict):
+        post_state = {}
+    pre_settings = pre_state.get("global_settings")
+    post_settings = post_state.get("global_settings")
+    if not isinstance(pre_settings, dict):
+        pre_settings = {}
+    if not isinstance(post_settings, dict):
+        post_settings = {}
+    for setting in sorted(set(pre_settings) | set(post_settings)):
+        before = pre_settings.get(setting)
+        after = post_settings.get(setting)
+        before_text = str(before) if before is not None else "system default"
+        after_text = str(after) if after is not None else "system default"
+        change = "Unchanged" if before == after else "Changed"
+        rows.append((f"Setting: {setting}", before_text, after_text, change))
+    if "device_idle_enabled" in pre_state or "device_idle_enabled" in post_state:
+        before_idle = pre_state.get("device_idle_enabled")
+        after_idle = post_state.get("device_idle_enabled")
+        before_text = str(before_idle).lower() if before_idle is not None else "N/A"
+        after_text = str(after_idle).lower() if after_idle is not None else "N/A"
+        rows.append((
+            "Doze enabled",
+            before_text,
+            after_text,
+            "Unchanged" if before_idle == after_idle else "Changed",
+        ))
+
     lines = [
         "# PocketTune Evaluation Report", "",
         f"- **PRE:** {pre_snapshot.get('timestamp', 'unknown')}",
@@ -92,6 +131,38 @@ def generate_report(pre_snapshot: dict[str, Any], post_snapshot: dict[str, Any])
         "| Metric | PRE | POST | Change |", "|---|---:|---:|---:|",
     ]
     lines.extend(f"| {name} | {before} | {after} | {change} |" for name, before, after, change in rows)
+    phase1_results = post_workflow.get("phase1_results")
+    if isinstance(phase1_results, list) and phase1_results:
+        lines.extend([
+            "",
+            "## Phase 1 operations",
+            "",
+            "| Operation | Command | Result | Reversible |",
+            "|---|---|---:|---:|",
+        ])
+        for result in phase1_results:
+            if not isinstance(result, dict):
+                continue
+            lines.append(
+                f"| {result.get('step', 'Unknown')} | `{result.get('command', 'Unknown')}` "
+                f"| {'Command succeeded' if result.get('success') else 'Command failed'} "
+                f"| {'Yes' if result.get('reversible') else 'No'} |"
+            )
+        lines.extend([
+            "",
+            "Step status reflects the ADB exit code; the amount of storage freed is not measured.",
+        ])
+    visual_choice = post_workflow.get("visual_choice")
+    if visual_choice:
+        lines.extend(["", f"- **Phase 2 selection:** {visual_choice}"])
+    non_reversible = post_workflow.get("non_reversible_steps")
+    if isinstance(non_reversible, list) and non_reversible:
+        lines.extend([
+            "",
+            "- **Rollback limitation:** the following steps cannot be fully undone: "
+            + ", ".join(str(step) for step in non_reversible)
+            + ".",
+        ])
     report = "\n".join(lines) + "\n"
     SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     (SNAPSHOTS_DIR / "evaluation_report.md").write_text(report, encoding="utf-8")

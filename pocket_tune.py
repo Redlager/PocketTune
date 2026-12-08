@@ -12,7 +12,21 @@ from core.benchmark import generate_report, take_snapshot
 from core.debloater import load_safe_preset, restore_package, save_package_backup, scan_candidates, uninstall_package
 from core.device import ANIMATION_SETTINGS, DeviceSpecs
 from core.env_check import check_adb_installed, get_connected_device
-from core.tweaker import restore_scales, set_animation_scales
+from core.optimizer import (
+    StepResult,
+    apply_phase1_optimizations,
+    apply_visual_choice,
+    capture_optimization_baseline,
+    restore_optimization_baseline,
+)
+from core.tweaker import restore_scales
+
+VISUAL_CHOICES = {
+    1: "Animations at 0.5x",
+    2: "Animations off (0.0x)",
+    3: "Window blur disabled",
+    4: "Stock visuals unchanged",
+}
 
 
 def _color(text: str, code: str) -> str:
@@ -53,8 +67,26 @@ def _select_safe_packages(records: list[dict[str, str]]) -> list[dict[str, str]]
     return selected
 
 
-def _rollback(removed_packages: list[str], original_scales: dict[str, Any]) -> bool:
-    """Restore every successful package removal and the baseline animations."""
+def _choose_visual_option() -> int:
+    print("\n[Phase 2] Choose visual tweaks:")
+    print("  1. Speed up UI animations to 0.5x (recommended)")
+    print("  2. Turn off UI animations (0.0x)")
+    print("  3. Disable window blur effects")
+    print("  4. Keep original stock visuals untouched")
+    while True:
+        answer = input("Select option 1-4: ").strip()
+        if answer in {"1", "2", "3", "4"}:
+            return int(answer)
+        print("Please enter 1, 2, 3, or 4.")
+
+
+def _rollback(
+    removed_packages: list[str],
+    original_scales: dict[str, Any],
+    optimization_baseline: dict[str, object] | None = None,
+    phase1_results: list[StepResult] | None = None,
+) -> bool:
+    """Restore reversible changes and report Phase 1 operations that cannot be undone."""
     print("\nRolling back applied changes...")
     success = True
     for index, package in enumerate(reversed(removed_packages), start=1):
@@ -66,17 +98,29 @@ def _rollback(removed_packages: list[str], original_scales: dict[str, Any]) -> b
         _progress("Rollback", index, len(removed_packages))
     if not restore_scales(original_scales):
         success = False
+    if optimization_baseline is not None and not restore_optimization_baseline(optimization_baseline):
+        success = False
+    non_reversible = list(dict.fromkeys(
+        result.step for result in phase1_results or [] if not result.reversible
+    ))
+    if non_reversible:
+        print("The following Phase 1 operations cannot be fully undone: " + ", ".join(non_reversible))
+        success = False
     if success:
         print(_color("Rollback completed.", "32"))
     else:
-        print(_color("Rollback was incomplete. Review ADB errors and restore remaining items manually.", "31"))
+        print(_color(
+            "Rollback was incomplete. Reversible settings and packages were restored where possible; "
+            "review the limitations above and any ADB errors.",
+            "31",
+        ))
     return success
 
 
 def run() -> int:
     print(_color("\nPocketTune - Android optimization\n", "1;36"))
 
-    print(_color("[1/6] Checking ADB and device", "1"))
+    print(_color("[1/7] Checking ADB and device", "1"))
     if not check_adb_installed():
         return 1
     try:
@@ -87,10 +131,14 @@ def run() -> int:
     os.environ["ANDROID_SERIAL"] = serial
     print(_color(f"Connected to {serial}.", "32"))
 
-    print(_color("\n[2/6] Capturing baseline", "1"))
+    print(_color("\n[2/7] Capturing baseline", "1"))
     try:
         specs = DeviceSpecs(serial=serial).collect()
-        pre_snapshot = take_snapshot("PRE")
+        optimization_baseline = capture_optimization_baseline()
+        pre_snapshot = take_snapshot(
+            "PRE",
+            {"optimization_state": optimization_baseline},
+        )
     except (RuntimeError, OSError) as exc:
         print(_color(f"Could not capture PRE snapshot: {exc}", "31"))
         return 1
@@ -109,7 +157,7 @@ def run() -> int:
         ))
         return 1
 
-    print(_color("\n[3/6] Checking safe preset matches", "1"))
+    print(_color("\n[3/7] Checking safe preset matches", "1"))
     try:
         preset = load_safe_preset()
         candidates = scan_candidates(specs.installed_packages)
@@ -132,13 +180,24 @@ def run() -> int:
     if caution_records:
         print(_color("Caution entries are shown for review and will not be removed by this safe preset.", "33"))
 
-    print(_color("\n[4/6] Select safe package removals", "1"))
+    print(_color("\n[4/7] Select optional safe package removals", "1"))
     selected_records = _select_safe_packages(safe_records)
     print(f"  Selected package removals: {len(selected_records)}")
     for record in selected_records:
         print(f"    {record['package']} - {record['name']}")
-    print("  UI animation scales: 0.5x (window, transition, animator)")
-    approved = _ask_yes_no("Apply these optimizations?", default=False)
+    print("\nPhase 1 will run these operations in order:")
+    print("  APP_COMPILATION: compile installed apps with ART speed-profile.")
+    print("  PROCESS_LIMITS: set max_cached_processes to 8.")
+    print("  CACHE_TRIM: ask Android to free storage by trimming app caches toward 128 GB free.")
+    print("  DOZE_AND_SCANS: enable Doze and disable always-on Wi-Fi/Bluetooth scans.")
+    print("  TELEMETRY: disable background app-error reporting.")
+    print("Cache trimming may remove app-cached/offline content and cannot be undone.")
+    print("ART compilation also cannot be restored to its exact prior state.")
+    print("Phase 2 will ask you to select visual changes after Phase 1.")
+    approved = _ask_yes_no(
+        "Run Phase 1 and the selected package removals?",
+        default=False,
+    )
     if not approved:
         print("No changes applied. PRE snapshot is retained for reference.")
         return 0
@@ -150,10 +209,18 @@ def run() -> int:
         return 1
     print(_color(f"Package backup saved: {backup_path}", "32"))
 
-    print(_color("\n[5/6] Applying optimizations", "1"))
+    print(_color("\n[5/7] Running Phase 1 core optimizations", "1"))
+    phase1_results = apply_phase1_optimizations()
+    if not phase1_results or any(not result.success for result in phase1_results):
+        print(_color("Phase 1 did not complete; restoring reversible changes.", "33"))
+        return 1 if _rollback(
+            [],
+            pre_snapshot.get("animation_scales", {}),
+            optimization_baseline,
+            phase1_results,
+        ) else 2
+
     removed: list[str] = []
-    steps = len(selected_records) + 1
-    completed = 0
     for record in selected_records:
         package = record["package"]
         if uninstall_package(package):
@@ -161,28 +228,56 @@ def run() -> int:
             print(f"  Removed {package}")
         else:
             print(_color(f"  Failed to remove {package}", "33"))
-        completed += 1
-        _progress("Progress", completed, steps)
+    if len(removed) != len(selected_records):
+        print(_color("Package removal failed; restoring reversible changes.", "33"))
+        return 1 if _rollback(
+            removed,
+            pre_snapshot.get("animation_scales", {}),
+            optimization_baseline,
+            phase1_results,
+        ) else 2
 
-    animation_ok = set_animation_scales(0.5)
-    if animation_ok:
-        print("Animation scales set to 0.5x.")
+    print(_color("\n[6/7] Selecting Phase 2 visual tweaks", "1"))
+    visual_choice = _choose_visual_option()
+    if not apply_visual_choice(visual_choice):
+        print(_color("The selected visual tweak failed; restoring reversible changes.", "33"))
+        return 1 if _rollback(
+            removed,
+            pre_snapshot.get("animation_scales", {}),
+            optimization_baseline,
+            phase1_results,
+        ) else 2
+    if visual_choice in {1, 2}:
+        print(f"Animation scales set to {0.5 if visual_choice == 1 else 0.0}x.")
+    elif visual_choice == 3:
+        print("Window blur effects disabled.")
     else:
-        print(_color("One or more animation settings could not be changed.", "33"))
-    completed += 1
-    _progress("Progress", completed, steps)
+        print("Original stock visuals left unchanged.")
 
-    if not animation_ok or len(removed) != len(selected_records):
-        print(_color("An optimization step failed; automatically rolling back.", "33"))
-        return 1 if _rollback(removed, pre_snapshot.get("animation_scales", {})) else 2
-
-    print(_color("\n[6/6] Device check and evaluation", "1"))
+    print(_color("\n[7/7] Device check and evaluation", "1"))
     print("Test calls, messages, mobile data, Wi-Fi, Bluetooth, camera, notifications, and Settings.")
     if not _ask_yes_no("Test your device now. Is everything working fine?", default=False):
-        return 0 if _rollback(removed, pre_snapshot.get("animation_scales", {})) else 2
+        return 0 if _rollback(
+            removed,
+            pre_snapshot.get("animation_scales", {}),
+            optimization_baseline,
+            phase1_results,
+        ) else 2
 
     try:
-        post_snapshot = take_snapshot("POST")
+        post_state = capture_optimization_baseline()
+        non_reversible = list(dict.fromkeys(
+            result.step for result in phase1_results if result.success and not result.reversible
+        ))
+        post_snapshot = take_snapshot(
+            "POST",
+            {
+                "optimization_state": post_state,
+                "phase1_results": [result.to_dict() for result in phase1_results],
+                "visual_choice": VISUAL_CHOICES[visual_choice],
+                "non_reversible_steps": non_reversible,
+            },
+        )
         generate_report(pre_snapshot, post_snapshot)
     except (RuntimeError, OSError) as exc:
         print(_color(f"Could not write POST evaluation: {exc}", "31"))
