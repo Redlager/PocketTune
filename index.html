@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>PocketTune Report Viewer</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #172033;
+      background: #f3f6fb;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 2rem 1rem;
+    }
+
+    main {
+      width: min(100%, 900px);
+      margin: 0 auto;
+    }
+
+    header,
+    .panel {
+      background: #fff;
+      border: 1px solid #dce3ee;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgb(23 32 51 / 5%);
+    }
+
+    header {
+      padding: clamp(1.25rem, 4vw, 2.5rem);
+      margin-bottom: 1rem;
+    }
+
+    h1,
+    h2,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      margin-bottom: 0.5rem;
+      font-size: clamp(1.7rem, 5vw, 2.4rem);
+    }
+
+    header p,
+    .notice,
+    .status {
+      color: #49566b;
+      line-height: 1.55;
+    }
+
+    .panel {
+      padding: clamp(1rem, 3vw, 1.5rem);
+      margin-bottom: 1rem;
+    }
+
+    .file-picker {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0.65rem 1rem;
+      border-radius: 8px;
+      color: #fff;
+      background: #2457c5;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .file-picker:hover {
+      background: #1948ad;
+    }
+
+    .file-picker:focus-within {
+      outline: 3px solid #9ab8ff;
+      outline-offset: 3px;
+    }
+
+    .file-picker input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
+
+    .status {
+      min-height: 1.5em;
+      margin: 1rem 0 0;
+    }
+
+    .status[data-state="error"] {
+      color: #a12622;
+    }
+
+    .status[data-state="success"] {
+      color: #176b3a;
+    }
+
+    .report[hidden] {
+      display: none;
+    }
+
+    .period {
+      color: #49566b;
+      overflow-wrap: anywhere;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th,
+    td {
+      padding: 0.85rem 0.75rem;
+      border-bottom: 1px solid #e3e8f0;
+      vertical-align: top;
+    }
+
+    th {
+      color: #34425a;
+      font-size: 0.9rem;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    td:first-child {
+      font-weight: 650;
+      overflow-wrap: anywhere;
+    }
+
+    .notice {
+      padding: 0.9rem 1rem;
+      margin: 1rem 0 0;
+      border-left: 4px solid #8192ad;
+      background: #f5f7fa;
+    }
+
+    @media (max-width: 560px) {
+      body {
+        padding: 1rem 0.65rem;
+      }
+
+      th,
+      td {
+        padding: 0.7rem 0.5rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>PocketTune Report Viewer</h1>
+      <p>Load a PocketTune evaluation report to compare the recorded PRE and POST metrics.</p>
+    </header>
+
+    <section class="panel" aria-labelledby="load-heading">
+      <h2 id="load-heading">Load a report</h2>
+      <label class="file-picker">
+        <span>Choose evaluation_report.md</span>
+        <input id="report-file" type="file" accept=".md,text/markdown">
+      </label>
+      <p id="status" class="status" role="status" aria-live="polite">Choose a Markdown report to begin.</p>
+    </section>
+
+    <section id="report" class="panel report" aria-labelledby="comparison-heading" hidden>
+      <h2 id="comparison-heading">Before and after</h2>
+      <p id="period" class="period"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              <th scope="col">PRE</th>
+              <th scope="col">POST</th>
+              <th scope="col">Reported change</th>
+            </tr>
+          </thead>
+          <tbody id="metrics"></tbody>
+        </table>
+      </div>
+      <p class="notice">These are comparative observations from the report, not proof of an overall performance improvement. Higher or lower values are not automatically classified as better.</p>
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+
+    const expectedMetrics = [
+      "available ram",
+      "active packages",
+      "animator_duration_scale",
+      "transition_animation_scale",
+      "window_animation_scale"
+    ];
+    const fileInput = document.getElementById("report-file");
+    const status = document.getElementById("status");
+    const reportSection = document.getElementById("report");
+    const period = document.getElementById("period");
+    const metricsBody = document.getElementById("metrics");
+
+    function normalize(value) {
+      return value.trim().toLowerCase().replace(/\s+/g, " ");
+    }
+
+    function splitTableRow(line) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) {
+        return null;
+      }
+      return trimmed.slice(1, -1).split("|").map((cell) => cell.trim());
+    }
+
+    function isSeparatorRow(cells) {
+      return cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+    }
+
+    function parseReport(text) {
+      const lines = text.split(/\r?\n/);
+      let headers = null;
+      const rows = [];
+      const seenMetrics = new Set();
+      let preDate = "";
+      let postDate = "";
+
+      for (const line of lines) {
+        const preMatch = line.match(/^\s*-\s*\*\*PRE:\*\*\s*([^\r\n]*)$/i);
+        const postMatch = line.match(/^\s*-\s*\*\*POST:\*\*\s*([^\r\n]*)$/i);
+        if (preMatch) {
+          preDate = preMatch[1].trim();
+        }
+        if (postMatch) {
+          postDate = postMatch[1].trim();
+        }
+
+        const cells = splitTableRow(line);
+        if (!cells) {
+          continue;
+        }
+        if (!headers) {
+          const normalizedHeaders = cells.map(normalize);
+          if (["metric", "pre", "post", "change"].every((name) => normalizedHeaders.includes(name))) {
+            headers = normalizedHeaders;
+          }
+          continue;
+        }
+        if (isSeparatorRow(cells)) {
+          continue;
+        }
+        if (cells.length !== headers.length) {
+          continue;
+        }
+
+        const record = {};
+        for (let index = 0; index < headers.length; index += 1) {
+          record[headers[index]] = cells[index];
+        }
+        const metric = record.metric;
+        const normalizedMetric = normalize(metric);
+        if (!metric || !record.pre || !record.post || !record.change || seenMetrics.has(normalizedMetric)) {
+          continue;
+        }
+        seenMetrics.add(normalizedMetric);
+        rows.push({
+          metric,
+          pre: record.pre,
+          post: record.post,
+          change: record.change
+        });
+      }
+
+      if (!headers || rows.length === 0) {
+        throw new Error("This file does not contain a readable PocketTune PRE/POST comparison table.");
+      }
+
+      const presentMetrics = new Set(rows.map((row) => normalize(row.metric)));
+      const missingMetrics = expectedMetrics.filter((metric) => !presentMetrics.has(metric));
+      return { rows, preDate, postDate, missingMetrics };
+    }
+
+    function setStatus(message, state) {
+      status.textContent = message;
+      status.dataset.state = state;
+    }
+
+    function renderReport(parsed, fileName) {
+      metricsBody.replaceChildren();
+      for (const metric of parsed.rows) {
+        const row = document.createElement("tr");
+        for (const value of [metric.metric, metric.pre, metric.post, metric.change]) {
+          const cell = document.createElement(row.children.length === 0 ? "th" : "td");
+          cell.textContent = value;
+          if (row.children.length === 0) {
+            cell.scope = "row";
+          }
+          row.appendChild(cell);
+        }
+        metricsBody.appendChild(row);
+      }
+
+      const dates = [];
+      if (parsed.preDate) {
+        dates.push(`PRE: ${parsed.preDate}`);
+      }
+      if (parsed.postDate) {
+        dates.push(`POST: ${parsed.postDate}`);
+      }
+      period.textContent = dates.length > 0 ? dates.join("  |  ") : fileName;
+      reportSection.hidden = false;
+
+      if (parsed.missingMetrics.length > 0) {
+        setStatus(
+          `Loaded ${fileName}, but expected metrics are missing: ${parsed.missingMetrics.join(", ")}.`,
+          "error"
+        );
+      } else {
+        setStatus(`Loaded ${fileName}.`, "success");
+      }
+    }
+
+    async function loadFile(file) {
+      if (!file) {
+        return;
+      }
+      try {
+        const text = await file.text();
+        const parsed = parseReport(text);
+        renderReport(parsed, file.name);
+      } catch (error) {
+        reportSection.hidden = true;
+        metricsBody.replaceChildren();
+        setStatus(error instanceof Error ? error.message : "The selected report could not be read.", "error");
+      }
+    }
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      loadFile(file);
+      fileInput.value = "";
+    });
+
+    for (const eventName of ["dragenter", "dragover"]) {
+      document.addEventListener(eventName, (event) => {
+        event.preventDefault();
+      });
+    }
+    document.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const file = event.dataTransfer && event.dataTransfer.files[0];
+      loadFile(file);
+    });
+  </script>
+</body>
+</html>

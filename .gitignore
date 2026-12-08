@@ -1,0 +1,5 @@
+# Runtime-generated device data; snapshots may contain device identifiers.
+/snapshots/
+
+# Python bytecode caches.
+__pycache__/

@@ -43,6 +43,16 @@ def _ask_yes_no(prompt: str, default: bool = False) -> bool:
         print("Please enter y or n.")
 
 
+def _select_safe_packages(records: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Ask before including each safe preset match in the proposed changes."""
+    selected: list[dict[str, str]] = []
+    for record in records:
+        prompt = f"Include {record['name']} ({record['package']}) for removal?"
+        if _ask_yes_no(prompt, default=False):
+            selected.append(record)
+    return selected
+
+
 def _rollback(removed_packages: list[str], original_scales: dict[str, Any]) -> bool:
     """Restore every successful package removal and the baseline animations."""
     print("\nRolling back applied changes...")
@@ -122,8 +132,11 @@ def run() -> int:
     if caution_records:
         print(_color("Caution entries are shown for review and will not be removed by this safe preset.", "33"))
 
-    print(_color("\n[4/6] Review changes", "1"))
-    print(f"  Safe preset removals: {len(safe_records)}")
+    print(_color("\n[4/6] Select safe package removals", "1"))
+    selected_records = _select_safe_packages(safe_records)
+    print(f"  Selected package removals: {len(selected_records)}")
+    for record in selected_records:
+        print(f"    {record['package']} - {record['name']}")
     print("  UI animation scales: 0.5x (window, transition, animator)")
     approved = _ask_yes_no("Apply these optimizations?", default=False)
     if not approved:
@@ -139,9 +152,9 @@ def run() -> int:
 
     print(_color("\n[5/6] Applying optimizations", "1"))
     removed: list[str] = []
-    steps = len(safe_records) + 1
+    steps = len(selected_records) + 1
     completed = 0
-    for record in safe_records:
+    for record in selected_records:
         package = record["package"]
         if uninstall_package(package):
             removed.append(package)
@@ -159,7 +172,7 @@ def run() -> int:
     completed += 1
     _progress("Progress", completed, steps)
 
-    if not animation_ok or len(removed) != len(safe_records):
+    if not animation_ok or len(removed) != len(selected_records):
         print(_color("An optimization step failed; automatically rolling back.", "33"))
         return 1 if _rollback(removed, pre_snapshot.get("animation_scales", {})) else 2
 
